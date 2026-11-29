@@ -20,6 +20,13 @@ const TOOLS = [
     description:
       "Analyze suspicious messages, URLs, and emails for scam indicators.",
   },
+  {
+    number: "03",
+    name: "AI StudyMate",
+    href: "/tools/studymate",
+    description:
+      "Your personal AI tutor for step-by-step concept explanations.",
+  },
 ];
 
 const NAV_LINKS = [
