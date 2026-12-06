@@ -32,6 +32,10 @@ export const ADVICE: Record<string, string> = {
     "Dhamki wale message par ghabrayein nahi. Bank ya idare ki official helpline par khud call karke poochein. Cyber crime ki shikayat ke liye FIA helpline 1991.",
   impersonation:
     "Ye link kisi mashhoor naam ki nakal lagta hai. Asli website ka address khud type karein.",
+  edited:
+    "Is image ke metadata mein editing software ka nishan mila hai. Asli transaction bank ya wallet app ke andar khud check karein.",
+  screenshot_verify:
+    "Screenshot aasani se edit ho sakta hai — ise kabhi payment ka pakka saboot na maanein. Hamesha apni official app ya bank statement check karein.",
   default: "Agar pakka yaqeen na ho to message ya link ko ignore karein aur kisi samajhdar shakhs se poochein.",
 };
 

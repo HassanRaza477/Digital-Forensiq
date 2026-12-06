@@ -4,8 +4,10 @@ import Link from 'next/link';
 import { useState } from 'react';
 import type { CheckResult, RiskLevel, Signal } from '@/lib/scam/types';
 import type { Scheme } from '@/lib/scam/schemes';
+import { buildScreenshotResult } from '@/lib/scam/screenshotRules';
+import { computeElaHeatmap, loadImageSize, readMetadata } from '@/lib/scam/screenshotAnalyze';
 
-type Tab = 'link' | 'message' | 'scheme';
+type Tab = 'link' | 'message' | 'scheme' | 'screenshot';
 type LinkResult = CheckResult & {
   finalUrl: string;
   hops: string[];
@@ -30,6 +32,7 @@ const TABS: { id: Tab; label: string; description: string; number: string }[] = 
   { id: 'link', label: 'Link check', description: 'Inspect suspicious URLs', number: '01' },
   { id: 'message', label: 'Message check', description: 'Review SMS and chat text', number: '02' },
   { id: 'scheme', label: 'Scheme lookup', description: 'Search offers and programs', number: '03' },
+  { id: 'screenshot', label: 'Screenshot check', description: 'Inspect receipts and chats', number: '04' },
 ];
 
 const RISK_STYLE: Record<RiskLevel, { text: string; dot: string; label: string }> = {
@@ -123,6 +126,8 @@ export default function ScamCheckerPage() {
   const [linkRes, setLinkRes] = useState<LinkResult | null>(null);
   const [msgRes, setMsgRes] = useState<MessageResult | null>(null);
   const [schemeRes, setSchemeRes] = useState<Scheme[] | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [shotRes, setShotRes] = useState<{ result: CheckResult; notes: string[]; heatmap: string | null; preview: string } | null>(null);
 
   function switchTab(t: Tab) {
     setTab(t);
@@ -131,6 +136,26 @@ export default function ScamCheckerPage() {
     setLinkRes(null);
     setMsgRes(null);
     setSchemeRes(null);
+    setFile(null);
+    setShotRes((prev) => {
+      if (prev) URL.revokeObjectURL(prev.preview);
+      return null;
+    });
+  }
+
+  async function analyzeShot() {
+    const f = file;
+    if (!f) throw new Error('Pehle screenshot chunein.');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type)) throw new Error('Sirf PNG, JPEG ya WebP image chunein.');
+    if (f.size > 10 * 1024 * 1024) throw new Error('Image 10 MB se chhoti honi chahiye.');
+    const [meta, size] = await Promise.all([readMetadata(f), loadImageSize(f)]);
+    const heatmap = f.type === 'image/jpeg' ? await computeElaHeatmap(f).catch(() => null) : null;
+    const { result, notes } = buildScreenshotResult(meta, { type: f.type, size: f.size, width: size.width, height: size.height });
+    const preview = URL.createObjectURL(f);
+    setShotRes((prev) => {
+      if (prev) URL.revokeObjectURL(prev.preview);
+      return { result, notes, heatmap, preview };
+    });
   }
 
   async function run() {
@@ -141,6 +166,8 @@ export default function ScamCheckerPage() {
         setLinkRes(await callApi<LinkResult>('/api/check-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: input }) }));
       } else if (tab === 'message') {
         setMsgRes(await callApi<MessageResult>('/api/check-message', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: input }) }));
+      } else if (tab === 'screenshot') {
+        await analyzeShot();
       } else {
         const d = await callApi<{ results: Scheme[] }>(`/api/scheme-lookup?q=${encodeURIComponent(input)}`);
         setSchemeRes(d.results);
@@ -219,19 +246,21 @@ export default function ScamCheckerPage() {
 
               <div className="rounded-2xl border border-white/[0.1] bg-white/[0.025] p-4 sm:p-6" role="tabpanel">
                 <div className="mb-6 flex items-start justify-between gap-4">
-                  <div><p className="text-[10px] uppercase tracking-[0.16em] text-white/35">Active check</p><h3 className="mt-2 text-lg font-medium text-white">{tab === 'link' && 'Inspect a suspicious link'}{tab === 'message' && 'Review a suspicious message'}{tab === 'scheme' && 'Search a scheme or offer'}</h3></div>
-                  <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-[10px] uppercase tracking-[0.12em] text-white/40">{tab === 'link' && 'URL'}{tab === 'message' && 'Text'}{tab === 'scheme' && 'Search'}</span>
+                  <div><p className="text-[10px] uppercase tracking-[0.16em] text-white/35">Active check</p><h3 className="mt-2 text-lg font-medium text-white">{tab === 'link' && 'Inspect a suspicious link'}{tab === 'message' && 'Review a suspicious message'}{tab === 'scheme' && 'Search a scheme or offer'}{tab === 'screenshot' && 'Inspect a screenshot'}</h3></div>
+                  <span className="rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-1 text-[10px] uppercase tracking-[0.12em] text-white/40">{tab === 'link' && 'URL'}{tab === 'message' && 'Text'}{tab === 'scheme' && 'Search'}{tab === 'screenshot' && 'Image'}</span>
                 </div>
 
-                {tab === 'message' ? (
-                  <><label htmlFor="sc-input" className="mb-2 block text-xs font-medium uppercase tracking-[0.14em] text-white/40">SMS ya WhatsApp ka text</label><textarea id="sc-input" rows={7} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message yahan paste karein" className={inputCls} /><p className="mt-2 text-right text-[10px] text-white/25">{input.length}/2000</p></>
+                {tab === 'screenshot' ? (
+                  <><label htmlFor="sc-file" className="mb-2 block text-xs font-medium uppercase tracking-[0.14em] text-white/40">Screenshot (PNG, JPEG ya WebP, max 10 MB)</label><input key="sc-file" id="sc-file" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`${inputCls} file:mr-4 file:rounded-lg file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:text-white/70`} /></>
+                ) : tab === 'message' ? (
+                  <><label htmlFor="sc-input" className="mb-2 block text-xs font-medium uppercase tracking-[0.14em] text-white/40">SMS ya WhatsApp ka text</label><textarea key="sc-msg" id="sc-input" rows={7} maxLength={2000} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Message yahan paste karein" className={inputCls} /><p className="mt-2 text-right text-[10px] text-white/25">{input.length}/2000</p></>
                 ) : (
-                  <><label htmlFor="sc-input" className="mb-2 block text-xs font-medium uppercase tracking-[0.14em] text-white/40">{tab === 'link' ? 'Link' : 'Scheme ya offer ka naam'}</label><input id="sc-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && input.trim() && !loading) void run(); }} placeholder={tab === 'link' ? 'https://example.com' : 'BISP, JazzCash, loan app...'} className={inputCls} /></>
+                  <><label htmlFor="sc-input" className="mb-2 block text-xs font-medium uppercase tracking-[0.14em] text-white/40">{tab === 'link' ? 'Link' : 'Scheme ya offer ka naam'}</label><input key="sc-text" id="sc-input" type="text" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && input.trim() && !loading) void run(); }} placeholder={tab === 'link' ? 'https://example.com' : 'BISP, JazzCash, loan app...'} className={inputCls} /></>
                 )}
 
                 <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-xs leading-5 text-white/30">{tab === 'link' && 'URL redirects, domain signals aur suspicious patterns inspect honge.'}{tab === 'message' && 'Message language, links aur scam indicators review honge.'}{tab === 'scheme' && 'Available scheme information aur red flags search honge.'}</p>
-                  <button onClick={() => void run()} disabled={loading || !input.trim()} className={btnCls}>{loading ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-black/25 border-t-black" /> Check ho raha hai...</> : <>Check karein <ArrowUpRight /></>}</button>
+                  <p className="text-xs leading-5 text-white/30">{tab === 'link' && 'URL redirects, domain signals aur suspicious patterns inspect honge.'}{tab === 'message' && 'Message language, links aur scam indicators review honge.'}{tab === 'scheme' && 'Available scheme information aur red flags search honge.'}{tab === 'screenshot' && 'Image browser mein hi check hoti hai, kisi server par upload nahi hoti.'}</p>
+                  <button onClick={() => void run()} disabled={loading || (tab === 'screenshot' ? !file : !input.trim())} className={btnCls}>{loading ? <><span className="h-4 w-4 animate-spin rounded-full border-2 border-black/25 border-t-black" /> Check ho raha hai...</> : <>Check karein <ArrowUpRight /></>}</button>
                 </div>
               </div>
             </div>
@@ -258,6 +287,34 @@ export default function ScamCheckerPage() {
             {tab === 'message' && msgRes && <><ResultCard r={msgRes} />{msgRes.links.length > 0 && <section className="mt-4 rounded-2xl border border-white/[0.14] bg-[#0a0a0c] p-5 sm:p-7"><p className="text-[10px] uppercase tracking-[0.18em] text-white/35">Extracted links</p><h3 className="mt-2 text-lg font-medium text-white">Message ke links</h3><ul className="mt-4 space-y-2">{msgRes.links.map((l) => <li key={l.url} className="flex flex-col justify-between gap-2 rounded-xl border border-white/[0.08] bg-white/[0.025] p-3 text-sm sm:flex-row sm:items-center"><span className="break-all text-white/60">{l.url}</span><span className={`shrink-0 text-xs ${RISK_STYLE[l.risk].text}`}>{RISK_STYLE[l.risk].label}</span></li>)}</ul>{msgRes.safeBrowsing && <p className="mt-4 text-xs leading-5 text-white/40">{SB_TEXT[msgRes.safeBrowsing]}</p>}</section>}</>}
 
             {tab === 'scheme' && schemeRes && (schemeRes.length === 0 ? <p className="mt-8 rounded-2xl border border-white/[0.14] bg-[#0a0a0c] p-6 text-sm leading-6 text-white/60">Ye naam hamare database mein nahi hai. Official website ya helpline se confirm karein.</p> : <div className="mt-8 space-y-5">{schemeRes.map((s) => <article key={s.id} className="rounded-2xl border border-white/[0.14] bg-[#0a0a0c] p-5 shadow-[0_20px_60px_rgba(0,0,0,0.25)] sm:p-7"><p className="text-[10px] uppercase tracking-[0.18em] text-white/35">Scheme result</p><h2 className="mt-2 font-serif text-2xl text-white">{s.name}</h2><p className="mt-1 text-sm text-white/35">{s.operator}</p><p className="mt-5 leading-7 text-white/65">{s.summary}</p>{(s.officialSites.length > 0 || s.contacts.length > 0) && <p className="mt-5 break-words rounded-xl border border-white/[0.1] bg-white/[0.025] p-3 text-sm text-white/45">{[...s.officialSites, ...s.contacts].join(' | ')}</p>}<h3 className="mt-6 text-[10px] uppercase tracking-[0.15em] text-white/40">Fake kaise pehchanein</h3><ul className="mt-3 space-y-2">{s.redFlags.map((f) => <li key={f} className="flex gap-3 border-t border-white/[0.1] pt-3 text-sm text-white/65"><span className="text-white/35">→</span><span>{f}</span></li>)}</ul>{!s.verified && <p className="mt-5 text-xs text-white/30">Is maloomat ko official source se zaroor confirm karein.</p>}</article>)}</div>)}
+
+            {tab === 'screenshot' && shotRes && (
+              <>
+                <ResultCard r={shotRes.result} />
+                <section className="mt-4 rounded-2xl border border-white/[0.14] bg-[#0a0a0c] p-5 sm:p-7">
+                  <p className="text-[10px] uppercase tracking-[0.18em] text-white/35">Image details</p>
+                  {shotRes.notes.length > 0 && (
+                    <ul className="mt-3 space-y-2 text-sm text-white/55">
+                      {shotRes.notes.map((n) => <li key={n} className="flex gap-3"><span className="text-white/35">→</span><span>{n}</span></li>)}
+                    </ul>
+                  )}
+                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    <figure>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={shotRes.preview} alt="Aap ki chuni hui image" className="w-full rounded-xl border border-white/[0.1]" />
+                      <figcaption className="mt-2 text-xs text-white/35">Original</figcaption>
+                    </figure>
+                    {shotRes.heatmap && (
+                      <figure>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={shotRes.heatmap} alt="ELA heatmap" className="w-full rounded-xl border border-white/[0.1]" />
+                        <figcaption className="mt-2 text-xs leading-5 text-white/35">ELA heatmap, sirf dekhne ke liye. Text wale hissay aam tor par roshan hi dikhte hain. Dekhein ke kya koi ek number ya naam apne aas-paas ke text se bohat alag roshan hai.</figcaption>
+                      </figure>
+                    )}
+                  </div>
+                </section>
+              </>
+            )}
 
             <p className="mt-12 border-t border-white/[0.1] pt-5 text-center text-xs leading-5 text-white/30">ForensiQ signals provide guidance only. Sensitive information share na karein aur important decisions ke liye official sources verify karein.</p>
           </div>

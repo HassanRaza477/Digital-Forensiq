@@ -28,14 +28,14 @@ const RULES: Rule[] = [
     id: "sensitive",
     label: "OTP, PIN, password, CNIC ya card ki maloomat maangi ja rahi hain.",
     points: 40,
-    pattern: /\b(otp|pin code|\bpin\b|cvv|password|cnic|card number|account number|verification code)\b|شناختی کارڈ|پاس ورڈ|او ٹی پی/i,
+    pattern: /\b(otp|pin\s*code|(?:atm|card|bank|wallet|apna|your|secret|enter|4[- ]?digit)\s+pin|pin\s+(?:bhej\w*|bata\w*|share|send|daal\w*|likh\w*|number)|mpin|tpin|cvv|password|cnic|card number|account number|verification code)\b|شناختی کارڈ|پاس ورڈ|او ٹی پی/i,
     advice: "sensitive",
   },
   {
     id: "fee",
     label: "Pehle paise ya fee bhejne ko kaha ja raha hai.",
     points: 30,
-    pattern: /\b(processing fee|registration fee|advance|security deposit|send (rs\.?|money)|paisay bhej|paise bhej|charges)\b|فیس|رقم بھیجیں/i,
+    pattern: /\b(processing fee|registration fee|advance\s+(?:fee|payment|deposit|paise|paisay|money|rakam|raqam)|security deposit|send (rs\.?|money)|paisay bhej|paise bhej|(?:processing|registration|verification|activation|transfer|tax|extra)\s+charges)\b|فیس|رقم بھیجیں/i,
     advice: "fee",
   },
   {

@@ -84,7 +84,7 @@ async function tryRdap(url: string, domain: string): Promise<DomainAge | null> {
  * Returns null when no source has data (some country domains, e.g. .pk, may not).
  */
 export async function fetchDomainAge(domain: string): Promise<DomainAge | null> {
-  if (!/^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z0-9-]{2,}$/.test(domain)) return null; // also blocks IPs
+  if (!/^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z][a-z0-9-]{1,}$/.test(domain)) return null; // also blocks IPs (numeric TLDs)
   try {
     const tld = domain.split(".").pop() ?? "";
     const base = (await getBootstrap()).get(tld);

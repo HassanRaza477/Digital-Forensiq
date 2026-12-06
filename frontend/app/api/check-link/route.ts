@@ -45,7 +45,8 @@ export async function POST(req: Request) {
   }
 
   // Level 2: external checks, run in parallel. Failures never break the main result.
-  const domains = [...new Set([startReg, finalReg])];
+  const isDomain = (d: string) => /^(?=.{4,253}$)([a-z0-9-]+\.)+[a-z][a-z0-9-]{1,}$/.test(d);
+  const domains = [...new Set([startReg, finalReg])].filter(isDomain);
   const urls = [...new Set([parsed.url.href, trace.final.href])];
   const [ages, sb] = await Promise.all([
     Promise.all(domains.map((d) => fetchDomainAge(d))),
